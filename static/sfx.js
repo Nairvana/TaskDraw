@@ -177,6 +177,15 @@
       noise({ start: 0, duration: 0.14, gain: 0.07, from: 2600, to: 700, q: 0.6 });
       tone({ freq: note(72), start: 0.02, duration: 0.1, gain: 0.04, slideTo: note(76) });
     },
+    "pet-emerge": () => {
+      tone({ freq: 205, start: 0, duration: 0.42, gain: 0.09, slideTo: 620 });
+      noise({ start: 0.05, duration: 0.3, gain: 0.045, from: 1400, to: 420, q: 0.55 });
+      tone({ freq: note(83), start: 0.24, duration: 0.26, gain: 0.05 });
+    },
+    "pet-settle": () => {
+      tone({ freq: note(83), start: 0, duration: 0.28, type: "triangle", gain: 0.055 });
+      tone({ freq: note(88), start: 0.07, duration: 0.4, gain: 0.045 });
+    },
   };
 
   function play(name) {

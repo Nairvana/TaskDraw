@@ -19,6 +19,7 @@ internal sealed class DrawerWindow : Form
     private readonly string _baseUrl;
     private readonly WebView2 _web;
     private readonly System.Windows.Forms.Timer _animation;
+    private readonly System.Windows.Forms.Timer _pinWatch;
     private int _animationFrom;
     private int _animationTarget;
     private long _animationStart;
@@ -56,7 +57,28 @@ internal sealed class DrawerWindow : Form
         _animation = new System.Windows.Forms.Timer { Interval = 15 };
         _animation.Tick += OnAnimationTick;
 
+        _pinWatch = new System.Windows.Forms.Timer { Interval = 1200 };
+        _pinWatch.Tick += (_, _) =>
+        {
+            if (Visible && !_hiding && IsHandleCreated && !NativeMethods.IsPinned(Handle))
+            {
+                PinTopMost();
+            }
+        };
+
         Load += (_, _) => ApplyRoundedRegion();
+        Shown += (_, _) =>
+        {
+            PinTopMost();
+            _pinWatch.Start();
+        };
+        VisibleChanged += (_, _) =>
+        {
+            if (!Visible)
+            {
+                _pinWatch.Stop();
+            }
+        };
     }
 
     protected override CreateParams CreateParams
@@ -110,6 +132,29 @@ internal sealed class DrawerWindow : Form
         previous?.Dispose();
     }
 
+    private void PinTopMost()
+    {
+        TopMost = true;
+        if (IsHandleCreated)
+        {
+            NativeMethods.SetPinned(Handle, true);
+        }
+        if (Visible && !_pinWatch.Enabled)
+        {
+            _pinWatch.Start();
+        }
+    }
+
+    private void UnpinTopMost()
+    {
+        _pinWatch.Stop();
+        TopMost = false;
+        if (IsHandleCreated)
+        {
+            NativeMethods.SetPinned(Handle, false);
+        }
+    }
+
     public void ShowDrawer()
     {
         if (_forceClose)
@@ -126,7 +171,7 @@ internal sealed class DrawerWindow : Form
             }
             if (!_hiding)
             {
-                TopMost = true;
+                PinTopMost();
                 Activate();
                 BringToFront();
                 RefreshDrawer();
@@ -146,7 +191,7 @@ internal sealed class DrawerWindow : Form
             StopAnimation();
             Bounds = new Rectangle(screen.Right, targetY, Width, Height);
             Show();
-            TopMost = true;
+            PinTopMost();
             Activate();
             _hiding = false;
             AnimateTo(targetX, hideAfter: false, duration: 190);
@@ -158,7 +203,7 @@ internal sealed class DrawerWindow : Form
             _hiding = false;
             ApplyRoundedRegion();
             AnimateTo(targetX, hideAfter: false, duration: 140);
-            TopMost = true;
+            PinTopMost();
             Activate();
         }
         SyncCollapsedState();
@@ -185,7 +230,7 @@ internal sealed class DrawerWindow : Form
             Math.Max(screen.Top + 8, screen.Bottom - CollapsedHeight - 8));
         Bounds = new Rectangle(Left, top, CollapsedWidth, CollapsedHeight);
         ApplyRoundedRegion();
-        TopMost = true;
+        PinTopMost();
         Activate();
         AnimateTo(screen.Right - CollapsedWidth, hideAfter: false, duration: 170);
     }
@@ -208,7 +253,7 @@ internal sealed class DrawerWindow : Form
 
         Bounds = new Rectangle(Left, targetY, PanelWidth, Height);
         ApplyRoundedRegion();
-        TopMost = true;
+        PinTopMost();
         Activate();
         BringToFront();
         SyncCollapsedState();
@@ -246,7 +291,7 @@ internal sealed class DrawerWindow : Form
             StopAnimation();
             _hiding = false;
             Hide();
-            TopMost = false;
+            UnpinTopMost();
             return;
         }
 
@@ -263,6 +308,7 @@ internal sealed class DrawerWindow : Form
     public void CloseForExit()
     {
         _forceClose = true;
+        _pinWatch.Stop();
         StopAnimation();
         Close();
     }
@@ -299,7 +345,7 @@ internal sealed class DrawerWindow : Form
         if (_hideAfterAnimation)
         {
             Hide();
-            TopMost = false;
+            UnpinTopMost();
             _hiding = false;
         }
         else
@@ -345,7 +391,7 @@ internal sealed class DrawerWindow : Form
             if (!_forceClose)
             {
                 Hide();
-                TopMost = false;
+                UnpinTopMost();
                 MessageBox.Show(
                     $"无法加载挂起列表。{Environment.NewLine}{Environment.NewLine}{ex.Message}",
                     "TaskDraw",
@@ -381,7 +427,8 @@ internal sealed class DrawerWindow : Form
         try
         {
             using var document = JsonDocument.Parse(e.WebMessageAsJson);
-            var action = document.RootElement.GetProperty("action").GetString();
+            var root = document.RootElement;
+            var action = root.GetProperty("action").GetString();
             switch (action)
             {
                 case "open-main":

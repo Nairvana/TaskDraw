@@ -206,6 +206,7 @@ const state = {
   remindFired: new Set(),
   reminderTasks: null,
   reminderTasksAt: 0,
+  pendingLoads: 0,
 };
 
 function pad2(value) {
@@ -541,6 +542,49 @@ function isTodayComplete() {
   return Boolean(stat && stat.total > 0 && stat.done === stat.total);
 }
 
+let riftFlushTimer = 0;
+let riftWanted = false;
+let riftPrimed = false;
+let riftDay = "";
+let lastComplete = false;
+
+function syncDayRift() {
+  riftWanted = true;
+  if (!state.loaded || !state.plansLoaded || state.pendingLoads > 0) return;
+  clearTimeout(riftFlushTimer);
+  riftFlushTimer = setTimeout(flushDayRift, 260);
+}
+
+function flushDayRift() {
+  riftFlushTimer = 0;
+  if (!riftWanted || state.pendingLoads > 0) return;
+  if (!state.loaded || !state.plansLoaded) return;
+  riftWanted = false;
+  const complete = isTodayComplete();
+  const today = currentTodayISO();
+  if (!riftPrimed) {
+    riftPrimed = true;
+    riftDay = today;
+    lastComplete = complete;
+    return;
+  }
+  if (today !== riftDay) {
+    riftDay = today;
+    lastComplete = false;
+  }
+  if (complete && !lastComplete && state.selected === today) {
+    const track = document.querySelector("#day-progress .dp-track");
+    const rect = track ? track.getBoundingClientRect() : null;
+    const anchor = rect && rect.width > 40
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width }
+      : null;
+    window.TaskDrawRift?.show(anchor);
+  } else if (!complete && lastComplete) {
+    window.TaskDrawRift?.hide();
+  }
+  lastComplete = complete;
+}
+
 function pickKaomoji() {
   let index = Math.floor(Math.random() * KAOMOJI_POOL.length);
   if (KAOMOJI_POOL[index] === state.lastKaomoji) {
@@ -777,6 +821,8 @@ function updateDayProgress() {
   el.dayProgress.classList.toggle("is-complete", total > 0 && done === total);
   el.dayProgress.classList.toggle("is-empty", total === 0);
   el.dayProgress.setAttribute("aria-label", `当日完成进度 ${done}/${total}`);
+
+  syncDayRift();
 
   if (!el.dayBubble.hidden) {
     el.dayBubble.classList.toggle("is-done", isTodayComplete());
@@ -1319,6 +1365,7 @@ function renderTasks(animate = false) {
 async function loadMonth() {
   const { start, end } = gridRange();
   const token = (state.monthToken += 1);
+  state.pendingLoads += 1;
   try {
     const data = await api(`/api/calendar?start=${toISO(start)}&end=${toISO(end)}`);
     if (token !== state.monthToken) return;
@@ -1326,6 +1373,9 @@ async function loadMonth() {
     renderCalendar();
   } catch (error) {
     if (token === state.monthToken) toast(error.message, "error");
+  } finally {
+    state.pendingLoads = Math.max(0, state.pendingLoads - 1);
+    syncDayRift();
   }
 }
 
@@ -1333,6 +1383,7 @@ async function loadTasks() {
   const token = (state.taskToken += 1);
   const animate = state.animateNext;
   state.animateNext = false;
+  state.pendingLoads += 1;
   try {
     const data = await api(`/api/tasks?date=${state.selected}`);
     if (token !== state.taskToken) return;
@@ -1347,6 +1398,9 @@ async function loadTasks() {
       updateDayHeader();
       toast(error.message, "error");
     }
+  } finally {
+    state.pendingLoads = Math.max(0, state.pendingLoads - 1);
+    syncDayRift();
   }
 }
 
@@ -1912,6 +1966,7 @@ function closePlanDetail() {
 }
 
 async function loadPlans() {
+  state.pendingLoads += 1;
   try {
     const data = await api("/api/plans");
     state.plans = data.plans || [];
@@ -1923,6 +1978,7 @@ async function loadPlans() {
       );
     }
     rebuildDayPlanIndex();
+    syncDayRift();
     const signature = JSON.stringify(state.plans.map((plan) => [
       plan.id, plan.parent_id, plan.title, plan.plan_date,
       plan.due_time, plan.done, plan.position, plan.child_count, plan.task_id,
@@ -1939,6 +1995,9 @@ async function loadPlans() {
     state.plansLoaded = true;
     renderPlans();
     toast(error.message, "error");
+  } finally {
+    state.pendingLoads = Math.max(0, state.pendingLoads - 1);
+    syncDayRift();
   }
 }
 
@@ -1980,6 +2039,7 @@ function leavePlanView() {
   el.planPanel.hidden = true;
   el.dayPanel.hidden = false;
   if (state.loaded) renderTasks();
+  if (state.loaded) updateDayProgress();
   el.dayPanel.classList.remove("panel-in-left");
   void el.dayPanel.offsetWidth;
   el.dayPanel.classList.add("panel-in-left");

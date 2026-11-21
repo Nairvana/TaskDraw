@@ -1,0 +1,33 @@
+.rift-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.rift-flare {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 58% 42% at 50% 50%, #ffffff 0%, #dcfbf4 24%, rgba(120, 230, 214, 0.92) 48%, rgba(104, 214, 200, 0) 76%);
+  clip-path: polygon(
+    2% 48%, 7% 38%, 12% 45%, 18% 33%, 24% 43%, 31% 31%, 38% 41%, 45% 29%,
+    52% 39%, 59% 27%, 66% 39%, 73% 30%, 80% 42%, 87% 33%, 93% 45%, 98% 50%,
+    92% 61%, 86% 53%, 79% 64%, 72% 55%, 65% 67%, 58% 56%, 51% 68%, 44% 56%,
+    37% 66%, 30% 54%, 23% 65%, 16% 54%, 9% 61%, 3% 52%
+  );
+  filter:
+    drop-shadow(0 0 6px rgba(96, 208, 194, 0.55))
+    drop-shadow(0 0 18px rgba(96, 208, 194, 0.3));
+}
+
+.rift-spark {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #8feadd 70%, rgba(143, 234, 221, 0) 100%);
+  pointer-events: none;
+}

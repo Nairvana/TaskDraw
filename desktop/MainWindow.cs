@@ -86,7 +86,8 @@ internal sealed class MainWindow : Form
         try
         {
             using var document = JsonDocument.Parse(e.WebMessageAsJson);
-            var action = document.RootElement.GetProperty("action").GetString();
+            var root = document.RootElement;
+            var action = root.GetProperty("action").GetString();
             switch (action)
             {
                 case "show-drawer":

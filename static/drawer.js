@@ -36,6 +36,7 @@ const state = {
   plansAt: 0,
   justDoneId: null,
   lastIds: "",
+  lastTaskSig: "",
   lastSignature: "",
   lastRate: -1,
   wasAllDone: null,
@@ -347,11 +348,24 @@ async function refresh(options = {}) {
   el.sync.textContent = "同步中";
 
   try {
-    const [taskData, planData] = await Promise.all([
+    const [taskData, cachedPlanData] = await Promise.all([
       api(`/api/tasks?date=${state.date}`),
       planDue ? api("/api/plans").catch(() => null) : Promise.resolve(null),
     ]);
     if (token !== state.token) return;
+    const taskSig = JSON.stringify(
+      (taskData.tasks || []).map((task) => [
+        task.id, task.title, task.status, task.progress, task.due_time, task.remind,
+      ]),
+    );
+    // Plans are cached for up to a minute; refresh them alongside tasks so the
+    // completion snapshot never mixes new tasks with old plans.
+    let planData = cachedPlanData;
+    if (!planData && taskSig !== state.lastTaskSig) {
+      planData = await api("/api/plans").catch(() => null);
+      if (token !== state.token) return;
+    }
+    state.lastTaskSig = taskSig;
     state.tasks = taskData.tasks || [];
     if (planData) {
       state.plans = planData.plans || [];
