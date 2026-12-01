@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     remind INTEGER NOT NULL DEFAULT 1 CHECK (remind IN (0, 1)),
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
     progress INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+    delay_count INTEGER NOT NULL DEFAULT 0,
     position INTEGER NOT NULL DEFAULT 0,
     completed_at TEXT,
     created_at TEXT NOT NULL,
@@ -91,6 +92,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE tasks ADD COLUMN advance_time TEXT")
         if "remind" not in columns:
             conn.execute("ALTER TABLE tasks ADD COLUMN remind INTEGER NOT NULL DEFAULT 1")
+        if "delay_count" not in columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN delay_count INTEGER NOT NULL DEFAULT 0")
         plan_columns = {row[1] for row in conn.execute("PRAGMA table_info(plans)")}
         if "task_id" not in plan_columns:
             conn.execute("ALTER TABLE plans ADD COLUMN task_id INTEGER")
@@ -156,6 +159,7 @@ def task_dict(row: sqlite3.Row) -> dict:
         "remind": bool(row["remind"]),
         "status": row["status"],
         "progress": row["progress"],
+        "delay_count": row["delay_count"],
         "position": row["position"],
         "completed_at": row["completed_at"],
         "created_at": row["created_at"],
@@ -530,6 +534,8 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
                 updates["advance_time"] = None
 
             if "task_date" in updates and updates["task_date"] != row["task_date"]:
+                if row["task_date"] <= date.today().isoformat():
+                    updates["delay_count"] = (row["delay_count"] or 0) + 1
                 updates["position"] = db.execute(
                     "SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE task_date = ?",
                     (updates["task_date"],),

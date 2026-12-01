@@ -967,6 +967,16 @@ function buildSection(label, tasks, options = {}) {
   return section;
 }
 
+function appendDelayMark(title, task) {
+  const count = Number(task.delay_count) || 0;
+  if (count <= 0) return;
+  const mark = document.createElement("sup");
+  mark.className = "task-delay";
+  mark.textContent = `[${count}]`;
+  mark.title = `已延期 ${count} 次`;
+  title.appendChild(mark);
+}
+
 function buildTask(task, index = 0, animate = false, enteringId = null) {
   const todayStr = toISO(new Date());
   const isDone = task.status === "done";
@@ -1000,6 +1010,7 @@ function buildTask(task, index = 0, animate = false, enteringId = null) {
   const title = document.createElement("p");
   title.className = "task-title";
   title.textContent = task.title;
+  appendDelayMark(title, task);
   if (task.due_time) {
     const time = document.createElement("span");
     time.className = task.remind ? "task-time is-remind" : "task-time";

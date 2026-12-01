@@ -1502,6 +1502,17 @@ body.is-progressing * {
   background: #f4f0e7;
 }
 
+.task-delay {
+  display: inline-block;
+  margin-left: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 0;
+  color: var(--red);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
 .task-plan-link {
   display: inline-block;
   margin-left: 6px;
