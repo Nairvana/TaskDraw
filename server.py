@@ -14,6 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import taskdraw_mcp
+
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DEFAULT_DB_PATH = BASE_DIR / "data" / "tasks.db"
@@ -470,6 +472,10 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"start": start, "end": end, "days": days})
             return
 
+        if path == "/mcp":
+            self._send_empty(405, {"Allow": "POST"})
+            return
+
         if path.startswith("/api/"):
             raise ApiError(404, "接口不存在")
 
@@ -477,6 +483,9 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
 
     def _post(self):
         path = urlparse(self.path).path
+        if path == "/mcp":
+            taskdraw_mcp.handle_post(self)
+            return
         if path == "/api/tasks/reorder":
             self._reorder()
             return
@@ -881,6 +890,9 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
         self._send_json(200, plan)
 
     def _delete(self):
+        if urlparse(self.path).path == "/mcp":
+            self._send_empty(405, {"Allow": "POST"})
+            return
         if urlparse(self.path).path.startswith("/api/plans/"):
             self._delete_plan()
             return
@@ -947,6 +959,13 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_empty(self, status: int, extra_headers: dict | None = None):
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
 
     def _send_file(self, path: Path):
         if not path.is_file():
