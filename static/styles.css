@@ -1921,6 +1921,32 @@ kbd {
   opacity: 0.8;
 }
 
+.foot-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: -3px 0 -3px -8px;
+  padding: 3px 6px;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.foot-settings:hover,
+.foot-settings:focus-visible {
+  color: var(--ink);
+  background: rgba(120, 100, 70, 0.08);
+}
+
+.foot-settings svg {
+  width: 12px;
+  height: 12px;
+}
+
 /* ---------- Plan date picker ---------- */
 
 .date-field {
@@ -3356,6 +3382,161 @@ dialog[open] {
 .plan-empty .empty-art svg {
   width: 44px;
   height: 44px;
+}
+
+/* ---------- Plan archive ---------- */
+
+.plan-archive-count {
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 16px;
+  text-align: center;
+  color: var(--ink-soft);
+  background: #eee7d9;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-archive-panel .plan-actions {
+  opacity: 1;
+}
+
+.plan-archive-panel .plan-check {
+  pointer-events: none;
+}
+
+.plan-archive-panel .plan-item:not(.is-folder) > .plan-row {
+  cursor: default;
+}
+
+.plan-item.is-archived > .plan-row .plan-name {
+  color: var(--ink-soft);
+}
+
+.plan-archive-empty .empty-art svg {
+  width: 44px;
+  height: 44px;
+}
+
+/* ---------- Settings ---------- */
+
+.settings-body {
+  padding: 22px 24px 20px;
+}
+
+.settings-group + .settings-group {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.settings-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+}
+
+.settings-path {
+  margin: 7px 0 0;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: #fbf8f2;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.settings-actions .btn-ghost {
+  height: 32px;
+  font-size: 12px;
+}
+
+.settings-manual {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings-manual input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  background: #fbf8f2;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.settings-manual input:focus {
+  outline: none;
+  background: #fff;
+  border-color: #cdbba2;
+  box-shadow: 0 0 0 3px rgba(179, 74, 50, 0.07);
+}
+
+.settings-manual .btn-primary {
+  height: 34px;
+  flex: none;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  background: #d9cfbd;
+  border: none;
+  border-radius: 11px;
+  transition: background 0.18s ease;
+}
+
+.switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(60, 45, 25, 0.28);
+  transition: transform 0.18s ease;
+}
+
+.switch[aria-checked="true"] {
+  background: var(--green);
+}
+
+.switch[aria-checked="true"] i {
+  transform: translateX(18px);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* ---------- Responsive ---------- */

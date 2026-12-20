@@ -96,7 +96,7 @@ async function api(path, options = {}) {
 
 function dailyPlans() {
   return state.plans
-    .filter((plan) => plan.child_count === 0 && plan.task_id == null && plan.plan_date === state.date)
+    .filter((plan) => plan.child_count === 0 && plan.task_id == null && plan.plan_date === state.date && !plan.archived)
     .sort((a, b) => a.position - b.position || a.id - b.id);
 }
 

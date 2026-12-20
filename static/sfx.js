@@ -147,6 +147,14 @@
     "plan-delete": () => {
       tone({ freq: note(50), start: 0, duration: 0.22, gain: 0.15, slideTo: note(43) });
     },
+    "plan-archive": () => {
+      noise({ start: 0, duration: 0.14, gain: 0.06, from: 1400, to: 420, q: 0.7 });
+      tone({ freq: note(67), start: 0.03, duration: 0.16, gain: 0.08, slideTo: note(60) });
+    },
+    "plan-restore": () => {
+      noise({ start: 0, duration: 0.12, gain: 0.05, from: 500, to: 1700, q: 0.7 });
+      tone({ freq: note(65), start: 0.02, duration: 0.16, gain: 0.08, slideTo: note(72) });
+    },
     "date-confirm": () => {
       tone({ freq: note(84), start: 0, duration: 0.07, type: "triangle", gain: 0.1 });
       tone({ freq: note(88), start: 0.055, duration: 0.08, gain: 0.09 });

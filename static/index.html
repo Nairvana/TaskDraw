@@ -149,6 +149,10 @@
           拖动排序
         </span>
         <span class="foot-local">数据仅存本机</span>
+        <button class="foot-settings" id="settings-open" type="button" title="打开设置">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.4"/><path d="M10 3v1.6M10 15.4V17M17 10h-1.6M4.6 10H3M14.9 5.1l-1.1 1.1M6.2 13.8l-1.1 1.1M14.9 14.9l-1.1-1.1M6.2 6.2L5.1 5.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          设置
+        </button>
       </footer>
     </main>
 
@@ -162,6 +166,10 @@
           <div class="day-sub-row">
             <p class="day-summary" id="plan-summary">还没有长期计划</p>
             <div class="day-head-actions">
+              <button class="btn-ghost" id="plan-archive-open" type="button">
+                <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4" width="14" height="4" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 8v6.3c0 .9.7 1.7 1.6 1.7h7.8c.9 0 1.6-.8 1.6-1.7V8" stroke="currentColor" stroke-width="1.4"/><path d="M10 10.2v3.6M8.4 12.2L10 13.8l1.6-1.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                已归档<span class="plan-archive-count" id="plan-archive-count" hidden>0</span>
+              </button>
               <button class="btn-ghost" id="plan-back" type="button">
                 <svg viewBox="0 0 20 20" fill="none"><path d="M15.5 10h-11M8 6.5L4.5 10 8 13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 返回任务
@@ -220,6 +228,35 @@
       <footer class="day-foot">
         <span class="foot-hint">点计划可继续下钻</span>
         <span class="foot-local">占比按子计划完成数统计</span>
+      </footer>
+    </main>
+
+    <main class="panel plan-panel plan-archive-panel" id="plan-archive-panel" hidden>
+      <header class="day-head plan-head">
+        <div class="day-head-text">
+          <p class="eyebrow">长期计划</p>
+          <div class="day-title-row">
+            <h1>已归档计划</h1>
+          </div>
+          <div class="day-sub-row">
+            <p class="day-summary" id="plan-archive-summary">暂无已归档计划</p>
+            <div class="day-head-actions">
+              <button class="btn-ghost" id="plan-archive-back" type="button">
+                <svg viewBox="0 0 20 20" fill="none"><path d="M15.5 10h-11M8 6.5L4.5 10 8 13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                返回计划总览
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="plan-scroll">
+        <div id="plan-archive-list" aria-live="polite"></div>
+      </div>
+
+      <footer class="day-foot">
+        <span class="foot-hint">归档的计划不计入日程与统计</span>
+        <span class="foot-local">随时可以恢复</span>
       </footer>
     </main>
   </div>
@@ -373,6 +410,43 @@
         <span class="spacer"></span>
         <button class="btn-ghost" id="confirm-cancel" type="button">取消</button>
         <button class="btn-primary danger-fill" id="confirm-ok" type="button">删除</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-heading">
+    <div class="settings-body">
+      <div class="modal-head">
+        <h2 id="settings-heading">设置</h2>
+        <button class="icon-btn" type="button" data-settings-close aria-label="关闭">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <section class="settings-group">
+        <p class="settings-label">数据库位置</p>
+        <p class="settings-path" id="settings-db-path">读取中…</p>
+        <p class="field-hint">更改位置时，现有数据会迁移到新文件夹，原位置的文件会被移除。</p>
+        <div class="settings-actions">
+          <button class="btn-ghost" id="settings-db-change" type="button">更改位置…</button>
+          <button class="btn-text" id="settings-db-reset" type="button" hidden>恢复默认位置</button>
+        </div>
+        <div class="settings-manual" id="settings-db-manual" hidden>
+          <input id="settings-db-input" type="text" placeholder="输入文件夹完整路径，例如 D:\TaskDrawData" aria-label="新的数据库文件夹">
+          <button class="btn-primary" id="settings-db-save" type="button">迁移</button>
+        </div>
+      </section>
+      <section class="settings-group" id="settings-autostart-group" hidden>
+        <div class="settings-toggle-row">
+          <div>
+            <p class="settings-label">开机自启动</p>
+            <p class="field-hint" id="settings-autostart-hint">登录 Windows 后自动打开 TaskDraw</p>
+          </div>
+          <button class="switch" id="settings-autostart" type="button" role="switch" aria-checked="false" aria-label="开机自启动" disabled><i></i></button>
+        </div>
+      </section>
+      <div class="modal-actions">
+        <span class="spacer"></span>
+        <button class="btn-primary" type="button" data-settings-close>完成</button>
       </div>
     </div>
   </dialog>

@@ -12,6 +12,8 @@ const ICON_CHEVRON = '<svg viewBox="0 0 20 20" fill="none"><path d="M8 6l4 4-4 4
 const ICON_CALENDAR = '<svg viewBox="0 0 20 20" fill="none"><rect x="3.5" y="4.5" width="13" height="11" rx="2.5" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 8.5h13M7 3.2v2.4M13 3.2v2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 const ICON_ARROW_RIGHT = '<svg viewBox="0 0 20 20" fill="none"><path d="M4.5 10h10M11 6.5l3.5 3.5-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_ARROW_LEFT = '<svg viewBox="0 0 20 20" fill="none"><path d="M15.5 10h-10M8 6.5L4.5 10 8 13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_ARCHIVE = '<svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4" width="14" height="4" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 8v6.3c0 .9.7 1.7 1.6 1.7h7.8c.9 0 1.6-.8 1.6-1.7V8" stroke="currentColor" stroke-width="1.4"/><path d="M10 10.2v3.6M8.4 12.2L10 13.8l1.6-1.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_RESTORE = '<svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4" width="14" height="4" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 8v6.3c0 .9.7 1.7 1.6 1.7h7.8c.9 0 1.6-.8 1.6-1.7V8" stroke="currentColor" stroke-width="1.4"/><path d="M10 14.2v-3.6M8.4 12.2L10 10.6l1.6 1.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_SOUND_ON = '<svg viewBox="0 0 20 20" fill="none"><path d="M4 8h2.5L10 5.5v9L6.5 12H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M12.5 8a3 3 0 0 1 0 4M14.5 6a6 6 0 0 1 0 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 const ICON_SOUND_OFF = '<svg viewBox="0 0 20 20" fill="none"><path d="M4 8h2.5L10 5.5v9L6.5 12H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M13 8.5l3 3M16 8.5l-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 
@@ -130,6 +132,12 @@ const el = {
   planDetailAdd: document.getElementById("plan-detail-add"),
   planDetailEdit: document.getElementById("plan-detail-edit"),
   planDetailBack: document.getElementById("plan-detail-back"),
+  planArchiveOpen: document.getElementById("plan-archive-open"),
+  planArchiveCount: document.getElementById("plan-archive-count"),
+  planArchivePanel: document.getElementById("plan-archive-panel"),
+  planArchiveSummary: document.getElementById("plan-archive-summary"),
+  planArchiveList: document.getElementById("plan-archive-list"),
+  planArchiveBack: document.getElementById("plan-archive-back"),
   planDialog: document.getElementById("plan-dialog"),
   planEditForm: document.getElementById("plan-edit-form"),
   planEditTitle: document.getElementById("plan-edit-title"),
@@ -160,13 +168,49 @@ const el = {
   timeHours: document.getElementById("time-hours"),
   timeMinutes: document.getElementById("time-minutes"),
   soundToggle: document.getElementById("sound-toggle"),
+  settingsOpen: document.getElementById("settings-open"),
+  settingsDialog: document.getElementById("settings-dialog"),
+  settingsDbPath: document.getElementById("settings-db-path"),
+  settingsDbChange: document.getElementById("settings-db-change"),
+  settingsDbReset: document.getElementById("settings-db-reset"),
+  settingsDbManual: document.getElementById("settings-db-manual"),
+  settingsDbInput: document.getElementById("settings-db-input"),
+  settingsDbSave: document.getElementById("settings-db-save"),
+  settingsAutostartGroup: document.getElementById("settings-autostart-group"),
+  settingsAutostart: document.getElementById("settings-autostart"),
+  settingsAutostartHint: document.getElementById("settings-autostart-hint"),
 };
 
 const desktopBridge = window.chrome?.webview || null;
+const hostWaiters = new Map();
 if (desktopBridge) {
   document.documentElement.classList.add("desktop");
   el.suspendBtn?.addEventListener("click", () => {
     desktopBridge.postMessage({ action: "show-drawer" });
+  });
+  desktopBridge.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || typeof data !== "object") return;
+    const waiter = hostWaiters.get(data.type);
+    if (!waiter) return;
+    hostWaiters.delete(data.type);
+    waiter(data);
+  });
+}
+
+function askHost(action, payload = {}) {
+  if (!desktopBridge) return Promise.reject(new Error("仅桌面应用可用"));
+  const replyType = action === "settings-choose-folder" ? "folder" : "autostart";
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      hostWaiters.delete(replyType);
+      reject(new Error("桌面应用没有响应"));
+    }, 8000);
+    hostWaiters.set(replyType, (data) => {
+      clearTimeout(timer);
+      resolve(data);
+    });
+    desktopBridge.postMessage({ action, ...payload });
   });
 }
 
@@ -200,6 +244,8 @@ const state = {
   pendingPlanToggles: new Set(),
   planAddParent: null,
   planDetailId: null,
+  planArchiveOpen: false,
+  planArchiveExpanded: new Set(),
   planEditingId: null,
   planDeletingId: null,
   calendarPick: null,
@@ -207,6 +253,9 @@ const state = {
   reminderTasks: null,
   reminderTasksAt: 0,
   pendingLoads: 0,
+  settingsInfo: null,
+  autostart: false,
+  settingsBusy: false,
 };
 
 function pad2(value) {
@@ -872,6 +921,7 @@ function comparePlanSchedule(a, b) {
 function rebuildDayPlanIndex() {
   const index = new Map();
   state.plans.forEach((plan) => {
+    if (plan.archived) return;
     if (plan.child_count !== 0 || plan.task_id != null || !plan.plan_date) return;
     if (!index.has(plan.plan_date)) index.set(plan.plan_date, []);
     index.get(plan.plan_date).push(plan);
@@ -1692,10 +1742,12 @@ function applyCalendarPick(iso) {
   form.querySelector('input[name="title"]')?.focus();
 }
 
-function appendPlanNode(fragment, plan, depth, children) {
+function appendPlanNode(fragment, plan, depth, children, archive = false) {
   const kids = children.get(plan.id) || [];
   const hasKids = kids.length > 0;
-  const expanded = hasKids && state.expandedPlans.has(plan.id);
+  const expanded = hasKids && (archive
+    ? state.planArchiveExpanded.has(plan.id)
+    : state.expandedPlans.has(plan.id));
 
   const item = document.createElement("div");
   item.className = "plan-item";
@@ -1704,6 +1756,7 @@ function appendPlanNode(fragment, plan, depth, children) {
   if (hasKids) item.classList.add("is-folder");
   if (depth > 0) item.classList.add("is-nested");
   if (!hasKids && plan.done) item.classList.add("is-done");
+  if (archive) item.classList.add("is-archived");
   item.style.setProperty("--line-pct", `${hasKids ? plan.percent : plan.done ? 100 : 0}%`);
 
   const row = document.createElement("div");
@@ -1713,7 +1766,7 @@ function appendPlanNode(fragment, plan, depth, children) {
   toggle.type = "button";
   toggle.className = hasKids ? "plan-toggle" : "plan-toggle is-leaf";
   if (hasKids) {
-    toggle.dataset.planToggle = "1";
+    toggle.dataset.planToggle = archive ? "archive" : "1";
     toggle.setAttribute("aria-expanded", String(expanded));
     toggle.setAttribute("aria-label", expanded ? "收起子计划" : "展开子计划");
     toggle.innerHTML = ICON_CHEVRON;
@@ -1727,6 +1780,10 @@ function appendPlanNode(fragment, plan, depth, children) {
     mark = document.createElement("span");
     mark.className = "plan-folder";
     mark.innerHTML = ICON_FOLDER;
+  } else if (archive) {
+    mark = document.createElement("span");
+    mark.className = "plan-check";
+    mark.setAttribute("aria-hidden", "true");
   } else {
     mark = document.createElement("button");
     mark.type = "button";
@@ -1744,11 +1801,15 @@ function appendPlanNode(fragment, plan, depth, children) {
   main.appendChild(name);
   const meta = document.createElement("p");
   meta.className = "plan-meta";
+  let metaText;
   if (hasKids) {
-    meta.textContent = `${kids.length} 个子计划${plan.plan_date ? ` · ${fmtPlanDate(plan.plan_date)}` : ""}`;
+    metaText = `${kids.length} 个子计划${plan.plan_date ? ` · ${fmtPlanDate(plan.plan_date)}` : ""}`;
   } else {
-    meta.textContent = planScheduleMeta(plan);
+    metaText = planScheduleMeta(plan);
   }
+  meta.textContent = archive && depth === 0 && plan.archived_at
+    ? `归档于 ${fmtStamp(plan.archived_at)} · ${metaText}`
+    : metaText;
   main.appendChild(meta);
 
   const score = document.createElement("div");
@@ -1761,39 +1822,47 @@ function appendPlanNode(fragment, plan, depth, children) {
 
   const actions = document.createElement("div");
   actions.className = "plan-actions";
-  actions.innerHTML = `
+  actions.innerHTML = archive
+    ? `
+    <button type="button" class="icon-btn" data-plan-action="restore" title="恢复计划" aria-label="恢复计划">${ICON_RESTORE}</button>
+    <button type="button" class="icon-btn danger" data-plan-action="delete" title="删除计划" aria-label="删除计划">${ICON_TRASH}</button>
+  `
+    : `
     ${plan.task_id == null ? `<button type="button" class="icon-btn" data-plan-action="add" title="添加子计划" aria-label="添加子计划">${ICON_FOLDER_PLUS}</button>` : ""}
+    <button type="button" class="icon-btn" data-plan-action="archive" title="归档计划" aria-label="归档计划">${ICON_ARCHIVE}</button>
     <button type="button" class="icon-btn" data-plan-action="edit" title="编辑计划" aria-label="编辑计划">${ICON_EDIT}</button>
     <button type="button" class="icon-btn danger" data-plan-action="delete" title="删除计划" aria-label="删除计划">${ICON_TRASH}</button>
   `;
 
   row.append(toggle, mark, main, score, actions);
   item.appendChild(row);
-  if (state.planAddParent === plan.id) {
+  if (!archive && state.planAddParent === plan.id) {
     const form = buildPlanChildForm(depth);
     form.dataset.parentId = String(plan.id);
     item.appendChild(form);
   }
   fragment.appendChild(item);
 
-  if (expanded) kids.forEach((kid) => appendPlanNode(fragment, kid, depth + 1, children));
+  if (expanded) kids.forEach((kid) => appendPlanNode(fragment, kid, depth + 1, children, archive));
 }
 
 function renderPlans() {
   if (state.calendarPick) cancelCalendarPick();
   el.planList.replaceChildren();
+  updatePlanArchiveEntry();
   if (!state.plansLoaded) {
     el.planList.appendChild(skeletonState());
     return;
   }
-  if (state.plans.length === 0) {
+  const active = state.plans.filter((plan) => !plan.archived);
+  if (active.length === 0) {
     el.planList.appendChild(planEmptyState());
     updatePlanSummary([]);
     return;
   }
 
   const children = new Map();
-  state.plans.forEach((plan) => {
+  active.forEach((plan) => {
     const key = plan.parent_id == null ? 0 : plan.parent_id;
     if (!children.has(key)) children.set(key, []);
     children.get(key).push(plan);
@@ -1814,7 +1883,7 @@ function renderPlans() {
 
 function planDirectChildren(id) {
   return state.plans
-    .filter((plan) => plan.parent_id === id)
+    .filter((plan) => plan.parent_id === id && !plan.archived)
     .sort(comparePlanSchedule);
 }
 
@@ -1870,6 +1939,7 @@ function buildPlanDetailRow(plan) {
   actions.className = "plan-actions";
   actions.innerHTML = `
     ${plan.task_id == null ? `<button type="button" class="icon-btn" data-plan-action="add" title="添加子计划" aria-label="添加子计划">${ICON_FOLDER_PLUS}</button>` : ""}
+    <button type="button" class="icon-btn" data-plan-action="archive" title="归档计划" aria-label="归档计划">${ICON_ARCHIVE}</button>
     <button type="button" class="icon-btn" data-plan-action="edit" title="编辑计划" aria-label="编辑计划">${ICON_EDIT}</button>
     <button type="button" class="icon-btn danger" data-plan-action="delete" title="删除计划" aria-label="删除计划">${ICON_TRASH}</button>
   `;
@@ -1886,7 +1956,7 @@ function buildPlanDetailRow(plan) {
 
 function renderPlanDetail() {
   const plan = state.plans.find((item) => item.id === state.planDetailId);
-  if (!plan) {
+  if (!plan || plan.archived) {
     closePlanDetail();
     return;
   }
@@ -1976,6 +2046,125 @@ function closePlanDetail() {
   el.planPanel.classList.add("panel-in-left");
 }
 
+function archivedPlanRoots() {
+  const byId = new Map(state.plans.map((plan) => [plan.id, plan]));
+  return state.plans
+    .filter((plan) => plan.archived && !(plan.parent_id != null && byId.get(plan.parent_id)?.archived))
+    .sort((a, b) => (b.archived_at || "").localeCompare(a.archived_at || "") || comparePlanSchedule(a, b));
+}
+
+function updatePlanArchiveEntry() {
+  const count = archivedPlanRoots().length;
+  el.planArchiveCount.textContent = String(count);
+  el.planArchiveCount.hidden = count === 0;
+}
+
+function renderPlanArchive() {
+  el.planArchiveList.replaceChildren();
+  if (!state.plansLoaded) {
+    el.planArchiveList.appendChild(skeletonState());
+    return;
+  }
+  const roots = archivedPlanRoots();
+  const total = state.plans.filter((plan) => plan.archived).length;
+  el.planArchiveSummary.textContent = roots.length
+    ? `${roots.length} 个已归档大计划 · 共 ${total} 项`
+    : "暂无已归档计划";
+  if (!roots.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty plan-empty plan-archive-empty";
+    empty.innerHTML = `<span class="empty-art">${ICON_ARCHIVE}</span><p>还没有已归档的计划</p><small>在计划行上点归档按钮，不再推进的计划就会收进这里</small>`;
+    el.planArchiveList.appendChild(empty);
+    return;
+  }
+  const children = new Map();
+  state.plans.forEach((plan) => {
+    if (!plan.archived) return;
+    const key = plan.parent_id == null ? 0 : plan.parent_id;
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(plan);
+  });
+  children.forEach((list) => list.sort(comparePlanSchedule));
+  const fragment = document.createDocumentFragment();
+  roots.forEach((plan) => appendPlanNode(fragment, plan, 0, children, true));
+  el.planArchiveList.appendChild(fragment);
+}
+
+function openPlanArchive() {
+  if (state.planArchiveOpen) return;
+  if (state.calendarPick) cancelCalendarPick();
+  sfx("page-turn");
+  state.planArchiveOpen = true;
+  state.planArchiveExpanded = new Set(
+    state.plans.filter((plan) => plan.archived && plan.child_count > 0).map((plan) => plan.id),
+  );
+  el.planPanel.hidden = true;
+  el.planArchivePanel.hidden = false;
+  renderPlanArchive();
+  el.planArchivePanel.classList.remove("panel-in-right", "panel-in-left");
+  void el.planArchivePanel.offsetWidth;
+  el.planArchivePanel.classList.add("panel-in-right");
+  el.planArchivePanel.querySelector(".plan-scroll").scrollTop = 0;
+}
+
+function closePlanArchive() {
+  if (!state.planArchiveOpen) return;
+  sfx("page-turn");
+  state.planArchiveOpen = false;
+  el.planArchivePanel.hidden = true;
+  el.planPanel.hidden = false;
+  renderPlans();
+  el.planPanel.classList.remove("panel-in-left", "panel-in-right");
+  void el.planPanel.offsetWidth;
+  el.planPanel.classList.add("panel-in-left");
+}
+
+function togglePlanArchiveExpanded(id) {
+  if (state.planArchiveExpanded.has(id)) state.planArchiveExpanded.delete(id);
+  else state.planArchiveExpanded.add(id);
+  renderPlanArchive();
+}
+
+async function archivePlan(id) {
+  const plan = state.plans.find((item) => item.id === id);
+  if (!plan) return;
+  try {
+    await api(`/api/plans/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archived: true }),
+    });
+    if (state.planDetailId === id) {
+      state.planDetailId = null;
+      el.planDetailPanel.hidden = true;
+      el.planPanel.hidden = false;
+    }
+    if (state.planAddParent === id) state.planAddParent = null;
+    await loadPlans();
+    await loadMonth();
+    sfx("plan-archive");
+    toast(`已归档「${plan.title}」，可在「已归档」中恢复`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function restorePlan(id) {
+  const plan = state.plans.find((item) => item.id === id);
+  if (!plan) return;
+  try {
+    await api(`/api/plans/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archived: false }),
+    });
+    await loadPlans();
+    await loadMonth();
+    sfx("plan-restore");
+    toast(`已恢复「${plan.title}」`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
 async function loadPlans() {
   state.pendingLoads += 1;
   try {
@@ -1993,11 +2182,13 @@ async function loadPlans() {
     const signature = JSON.stringify(state.plans.map((plan) => [
       plan.id, plan.parent_id, plan.title, plan.plan_date,
       plan.due_time, plan.done, plan.position, plan.child_count, plan.task_id,
+      plan.archived, plan.archived_at, plan.percent,
     ]));
     if (signature === state.plansSignature) return;
     state.plansSignature = signature;
     renderPlans();
     if (state.planDetailId != null) renderPlanDetail();
+    if (state.planArchiveOpen) renderPlanArchive();
     if (!state.planView && state.loaded) {
       renderTasks();
       updateDayHeader();
@@ -2028,9 +2219,11 @@ function enterPlanView(options = {}) {
   if (!options.silent) sfx("page-turn");
   state.planView = true;
   state.planDetailId = null;
+  state.planArchiveOpen = false;
   syncPlanEntryMode();
   el.dayPanel.hidden = true;
   el.planDetailPanel.hidden = true;
+  el.planArchivePanel.hidden = true;
   el.planPanel.hidden = false;
   el.planPanel.classList.remove("panel-in-right");
   void el.planPanel.offsetWidth;
@@ -2046,6 +2239,8 @@ function leavePlanView() {
   syncPlanEntryMode();
   state.planAddParent = null;
   state.planDetailId = null;
+  state.planArchiveOpen = false;
+  el.planArchivePanel.hidden = true;
   el.planDetailPanel.hidden = true;
   el.planPanel.hidden = true;
   el.dayPanel.hidden = false;
@@ -3015,6 +3210,7 @@ el.planList.addEventListener("click", (event) => {
     const kind = action.dataset.planAction;
     if (kind === "add") startAddChildPlan(id);
     else if (kind === "edit") openPlanEdit(id);
+    else if (kind === "archive") archivePlan(id);
     else if (kind === "delete") openPlanDelete(id);
     return;
   }
@@ -3044,6 +3240,7 @@ el.planDetailList.addEventListener("click", (event) => {
     const kind = action.dataset.planAction;
     if (kind === "add") startAddChildPlanDetail(id);
     else if (kind === "edit") openPlanEdit(id);
+    else if (kind === "archive") archivePlan(id);
     else if (kind === "delete") openPlanDelete(id);
     return;
   }
@@ -3067,6 +3264,25 @@ el.planDetailEdit.addEventListener("click", () => {
   if (state.planDetailId != null) openPlanEdit(state.planDetailId);
 });
 el.planDetailBack.addEventListener("click", planDetailBack);
+
+el.planArchiveOpen.addEventListener("click", openPlanArchive);
+el.planArchiveBack.addEventListener("click", closePlanArchive);
+el.planArchiveList.addEventListener("click", (event) => {
+  const item = event.target.closest(".plan-item");
+  if (!item) return;
+  const id = Number(item.dataset.id);
+  const action = event.target.closest("[data-plan-action]");
+  if (action) {
+    const kind = action.dataset.planAction;
+    if (kind === "restore") restorePlan(id);
+    else if (kind === "delete") openPlanDelete(id);
+    return;
+  }
+  if (!item.classList.contains("is-folder")) return;
+  if (event.target.closest('[data-plan-toggle="archive"]') || event.target.closest(".plan-row")) {
+    togglePlanArchiveExpanded(id);
+  }
+});
 
 el.planList.addEventListener("submit", (event) => {
   const form = event.target.closest("[data-plan-child-form]");
@@ -3581,7 +3797,13 @@ document.addEventListener("keydown", (event) => {
   const target = event.target;
   const typing = target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
   const inSlider = target instanceof HTMLElement && Boolean(target.closest(".tp-track"));
-  if (typing || inSlider || el.editDialog.open || el.confirmDialog.open || el.planDialog.open) return;
+  if (typing || inSlider || el.editDialog.open || el.confirmDialog.open || el.planDialog.open || el.settingsDialog.open) return;
+
+  if (event.key === "Escape" && state.planArchiveOpen) {
+    event.preventDefault();
+    closePlanArchive();
+    return;
+  }
 
   if (event.key === "Escape" && state.planDetailId != null) {
     event.preventDefault();
@@ -3616,6 +3838,134 @@ window.addEventListener("focus", () => {
     loadPlans();
   }
 });
+
+/* ---------- Settings ---------- */
+
+function renderSettingsInfo() {
+  const info = state.settingsInfo;
+  if (!info) return;
+  el.settingsDbPath.textContent = info.db_path;
+  el.settingsDbReset.hidden = !info.custom;
+}
+
+function setAutostartUI(enabled) {
+  state.autostart = enabled;
+  el.settingsAutostart.setAttribute("aria-checked", String(enabled));
+  el.settingsAutostart.disabled = false;
+  el.settingsAutostartHint.textContent = "登录 Windows 后自动打开 TaskDraw";
+}
+
+async function openSettings() {
+  state.settingsInfo = null;
+  el.settingsDbPath.textContent = "读取中…";
+  el.settingsDbReset.hidden = true;
+  el.settingsDbManual.hidden = true;
+  el.settingsDbInput.value = "";
+  el.settingsAutostartGroup.hidden = !desktopBridge;
+  if (desktopBridge) {
+    el.settingsAutostart.disabled = true;
+    el.settingsAutostart.setAttribute("aria-checked", "false");
+    el.settingsAutostartHint.textContent = "正在读取…";
+  }
+  if (!el.settingsDialog.open) el.settingsDialog.showModal();
+  try {
+    state.settingsInfo = await api("/api/settings");
+    renderSettingsInfo();
+  } catch (error) {
+    el.settingsDbPath.textContent = "读取失败";
+    toast(error.message, "error");
+  }
+  if (desktopBridge) {
+    try {
+      const reply = await askHost("settings-autostart-get");
+      if (el.settingsDialog.open) setAutostartUI(Boolean(reply.enabled));
+    } catch (error) {
+      if (el.settingsDialog.open) el.settingsAutostartHint.textContent = error.message;
+    }
+  }
+}
+
+async function toggleAutostart() {
+  if (!desktopBridge || el.settingsAutostart.disabled) return;
+  const next = !state.autostart;
+  el.settingsAutostart.disabled = true;
+  try {
+    const reply = await askHost("settings-autostart-set", { enabled: next });
+    if (!reply.ok) throw new Error(reply.error || "设置失败");
+    setAutostartUI(Boolean(reply.enabled));
+    toast(reply.enabled ? "已开启开机自启动" : "已关闭开机自启动", "success");
+  } catch (error) {
+    el.settingsAutostart.disabled = false;
+    toast(error.message, "error");
+  }
+}
+
+async function chooseDbLocation() {
+  if (state.settingsBusy) return;
+  if (!desktopBridge) {
+    el.settingsDbManual.hidden = false;
+    el.settingsDbInput.value = state.settingsInfo?.db_dir || "";
+    el.settingsDbInput.focus();
+    el.settingsDbInput.select();
+    return;
+  }
+  try {
+    const reply = await askHost("settings-choose-folder", {
+      current: state.settingsInfo?.db_dir || "",
+    });
+    if (reply.path) await moveDatabase(reply.path);
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function moveDatabase(directory) {
+  if (state.settingsBusy) return;
+  state.settingsBusy = true;
+  el.settingsDbChange.disabled = true;
+  el.settingsDbReset.disabled = true;
+  el.settingsDbSave.disabled = true;
+  try {
+    const result = await api("/api/settings/db-location", {
+      method: "POST",
+      body: JSON.stringify({ directory }),
+    });
+    state.settingsInfo = await api("/api/settings");
+    renderSettingsInfo();
+    el.settingsDbManual.hidden = true;
+    toast(result.changed === false ? "数据库已在该位置" : `数据库已迁移到 ${result.db_path}`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    state.settingsBusy = false;
+    el.settingsDbChange.disabled = false;
+    el.settingsDbReset.disabled = false;
+    el.settingsDbSave.disabled = false;
+  }
+}
+
+el.settingsOpen.addEventListener("click", openSettings);
+el.settingsDialog.addEventListener("click", (event) => {
+  if (event.target.closest("[data-settings-close]")) el.settingsDialog.close();
+});
+el.settingsDbChange.addEventListener("click", chooseDbLocation);
+el.settingsDbReset.addEventListener("click", () => moveDatabase(""));
+el.settingsDbSave.addEventListener("click", () => {
+  const directory = el.settingsDbInput.value.trim();
+  if (!directory) {
+    el.settingsDbInput.focus();
+    toast("请填写文件夹路径", "error");
+    return;
+  }
+  moveDatabase(directory);
+});
+el.settingsDbInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    el.settingsDbSave.click();
+  }
+});
+el.settingsAutostart.addEventListener("click", toggleAutostart);
 
 function init() {
   const now = new Date();

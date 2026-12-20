@@ -99,12 +99,63 @@ internal sealed class MainWindow : Form
                 case "quit":
                     _app.ExitApp();
                     break;
+                case "settings-autostart-get":
+                    PostHostMessage(new { type = "autostart", enabled = Autostart.IsEnabled() });
+                    break;
+                case "settings-autostart-set":
+                    {
+                        var enabled = root.TryGetProperty("enabled", out var flag) && flag.ValueKind == JsonValueKind.True;
+                        var error = Autostart.SetEnabled(enabled);
+                        PostHostMessage(new
+                        {
+                            type = "autostart",
+                            enabled = Autostart.IsEnabled(),
+                            ok = error == null,
+                            error,
+                        });
+                        break;
+                    }
+                case "settings-choose-folder":
+                    {
+                        var current = root.TryGetProperty("current", out var dir) && dir.ValueKind == JsonValueKind.String
+                            ? dir.GetString()
+                            : null;
+                        PostHostMessage(new { type = "folder", path = PickFolder(current) });
+                        break;
+                    }
             }
         }
         catch
         {
             // Ignore malformed messages from the page.
         }
+    }
+
+    private void PostHostMessage(object payload)
+    {
+        try
+        {
+            _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+        }
+        catch
+        {
+            // The main window may be shutting down.
+        }
+    }
+
+    private string? PickFolder(string? current)
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = "选择数据库存放文件夹",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = true,
+        };
+        if (!string.IsNullOrWhiteSpace(current) && Directory.Exists(current))
+        {
+            dialog.SelectedPath = current;
+        }
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
     }
 
     public void PlayReminderChime()

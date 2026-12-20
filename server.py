@@ -16,10 +16,45 @@ from urllib.parse import parse_qs, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-DB_PATH = BASE_DIR / "data" / "tasks.db"
+DEFAULT_DB_PATH = BASE_DIR / "data" / "tasks.db"
+SETTINGS_PATH = BASE_DIR / "data" / "settings.json"
+DB_LOCK = threading.RLock()
 MAX_BODY_BYTES = 128 * 1024
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def read_settings() -> dict:
+    try:
+        data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_settings(settings: dict) -> None:
+    SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, SETTINGS_PATH)
+
+
+def resolve_db_path() -> Path:
+    custom = read_settings().get("db_path")
+    if isinstance(custom, str) and custom.strip():
+        return Path(custom)
+    return DEFAULT_DB_PATH
+
+
+DB_PATH = resolve_db_path()
+
+
+def _remove_db_files(path: Path) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            Path(f"{path}{suffix}").unlink()
+        except OSError:
+            pass
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -47,6 +82,8 @@ CREATE TABLE IF NOT EXISTS plans (
     title TEXT NOT NULL,
     plan_date TEXT,
     done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+    archived INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT,
     position INTEGER NOT NULL DEFAULT 0,
     completed_at TEXT,
     created_at TEXT NOT NULL,
@@ -78,8 +115,10 @@ def local_now() -> str:
 
 
 def init_db() -> None:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    with DB_LOCK:
+        path = DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
@@ -97,6 +136,10 @@ def init_db() -> None:
         plan_columns = {row[1] for row in conn.execute("PRAGMA table_info(plans)")}
         if "task_id" not in plan_columns:
             conn.execute("ALTER TABLE plans ADD COLUMN task_id INTEGER")
+        if "archived" not in plan_columns:
+            conn.execute("ALTER TABLE plans ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        if "archived_at" not in plan_columns:
+            conn.execute("ALTER TABLE plans ADD COLUMN archived_at TEXT")
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_plans_task ON plans(task_id) WHERE task_id IS NOT NULL"
         )
@@ -108,7 +151,9 @@ def init_db() -> None:
 
 @contextmanager
 def db_session():
-    conn = sqlite3.connect(DB_PATH, timeout=5)
+    with DB_LOCK:
+        path = DB_PATH
+    conn = sqlite3.connect(path, timeout=5)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA synchronous = NORMAL")
@@ -219,24 +264,30 @@ def plan_payload(db) -> list[dict]:
                 "plan_date": row["linked_task_date"] if linked else row["plan_date"],
                 "due_time": row["linked_task_due_time"] if linked else None,
                 "done": (row["linked_task_status"] == "done") if linked else bool(row["done"]),
+                "archived": bool(row["archived"]),
+                "archived_at": row["archived_at"],
                 "position": row["position"],
                 "completed_at": row["completed_at"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
             }
         )
-    children: dict[int | None, list[dict]] = {}
+    children: dict[tuple[int | None, bool], list[dict]] = {}
     for item in items:
-        children.setdefault(item["parent_id"], []).append(item)
+        children.setdefault((item["parent_id"], item["archived"]), []).append(item)
     by_id = {item["id"]: item for item in items}
 
     leaf_cache: dict[int, tuple[int, int]] = {}
+
+    def visible_children(plan_id: int) -> list[dict]:
+        plan = by_id[plan_id]
+        return children.get((plan_id, plan["archived"]), [])
 
     def leaf_stats(plan_id: int) -> tuple[int, int]:
         cached = leaf_cache.get(plan_id)
         if cached is not None:
             return cached
-        kids = children.get(plan_id, [])
+        kids = visible_children(plan_id)
         if not kids:
             result = (1 if by_id[plan_id]["done"] else 0, 1)
         else:
@@ -254,7 +305,7 @@ def plan_payload(db) -> list[dict]:
         item["leaf_done"] = done
         item["leaf_total"] = total
         item["percent"] = int(done * 100 / total + 0.5) if total else 0
-        item["child_count"] = len(children.get(item["id"], []))
+        item["child_count"] = len(visible_children(item["id"]))
     return items
 
 
@@ -307,6 +358,20 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
 
         if path == "/api/health":
             self._send_json(200, {"ok": True, "app": "TaskDraw"})
+            return
+
+        if path == "/api/settings":
+            with DB_LOCK:
+                current = DB_PATH
+            self._send_json(
+                200,
+                {
+                    "db_path": str(current),
+                    "db_dir": str(current.parent),
+                    "default_db_path": str(DEFAULT_DB_PATH),
+                    "custom": current != DEFAULT_DB_PATH,
+                },
+            )
             return
 
         if path.startswith("/static/"):
@@ -383,8 +448,9 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
                            SUM(CASE WHEN p.done = 1 THEN 1 ELSE 0 END) AS done
                     FROM plans p
                     WHERE p.task_id IS NULL
+                      AND p.archived = 0
                       AND p.plan_date BETWEEN ? AND ?
-                      AND NOT EXISTS (SELECT 1 FROM plans c WHERE c.parent_id = p.id)
+                      AND NOT EXISTS (SELECT 1 FROM plans c WHERE c.parent_id = p.id AND c.archived = 0)
                     GROUP BY p.plan_date
                     """,
                     (start, end),
@@ -417,6 +483,9 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
         if path == "/api/plans":
             self._create_plan()
             return
+        if path == "/api/settings/db-location":
+            self._move_database()
+            return
         if path != "/api/tasks":
             raise ApiError(404, "接口不存在")
         payload = self._read_json()
@@ -444,6 +513,76 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
             )
             row = db.execute("SELECT * FROM tasks WHERE id = ?", (cursor.lastrowid,)).fetchone()
         self._send_json(201, task_dict(row))
+
+    def _move_database(self):
+        global DB_PATH
+        payload = self._read_json()
+        if not isinstance(payload, dict):
+            raise ApiError(400, "请求格式不正确")
+        directory = payload.get("directory")
+        if directory is None:
+            directory = ""
+        if not isinstance(directory, str):
+            raise ApiError(400, "目录格式不正确")
+        directory = directory.strip().strip('"').strip()
+        if directory:
+            candidate = Path(directory).expanduser()
+            if not candidate.is_absolute():
+                raise ApiError(400, "请填写完整路径，例如 D:\\TaskDrawData")
+            try:
+                target = Path(os.path.abspath(candidate / "tasks.db"))
+            except OSError:
+                raise ApiError(400, "路径无效") from None
+        else:
+            target = DEFAULT_DB_PATH
+
+        with DB_LOCK:
+            current = DB_PATH
+            if target == current:
+                self._send_json(200, {"db_path": str(current), "changed": False})
+                return
+            if target.exists():
+                raise ApiError(409, "该位置已存在 tasks.db，请选择其他文件夹")
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise ApiError(400, f"无法创建文件夹：{exc}") from None
+
+            try:
+                source = sqlite3.connect(str(current), timeout=5)
+                try:
+                    dest = sqlite3.connect(str(target))
+                    try:
+                        source.backup(dest)
+                        check = dest.execute("PRAGMA integrity_check").fetchone()
+                    finally:
+                        dest.close()
+                finally:
+                    source.close()
+                if not check or check[0] != "ok":
+                    raise ApiError(500, "数据校验未通过，数据库位置没有改动")
+            except ApiError:
+                _remove_db_files(target)
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                _remove_db_files(target)
+                raise ApiError(400, f"无法写入新位置：{exc}") from None
+
+            settings = read_settings()
+            if target == DEFAULT_DB_PATH:
+                settings.pop("db_path", None)
+            else:
+                settings["db_path"] = str(target)
+            try:
+                write_settings(settings)
+            except OSError as exc:
+                _remove_db_files(target)
+                raise ApiError(500, f"无法保存设置：{exc}") from None
+
+            DB_PATH = target
+            _remove_db_files(current)
+            init_db()
+            self._send_json(200, {"db_path": str(target), "changed": True})
 
     def _reorder(self):
         payload = self._read_json()
@@ -598,9 +737,11 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
 
         with db_session() as db:
             if parent_id is not None:
-                parent = db.execute("SELECT id, task_id FROM plans WHERE id = ?", (parent_id,)).fetchone()
+                parent = db.execute("SELECT id, task_id, archived FROM plans WHERE id = ?", (parent_id,)).fetchone()
                 if parent is None:
                     raise ApiError(404, "上级计划不存在")
+                if parent["archived"]:
+                    raise ApiError(400, "已归档的计划不能再添加子计划")
                 if parent["task_id"] is not None:
                     raise ApiError(400, "已关联任务的计划不能再添加子计划")
             done = 0
@@ -648,11 +789,17 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
                 raise ApiError(400, "完成状态不正确")
             done_requested = done
             updates["done"] = 1 if done else 0
+        archived_requested = None
+        if "archived" in payload:
+            archived = payload.get("archived")
+            if not isinstance(archived, bool):
+                raise ApiError(400, "归档状态不正确")
+            archived_requested = archived
         task_id_requested = "task_id" in payload
         new_task_id = payload.get("task_id") if task_id_requested else None
         if new_task_id is not None and (isinstance(new_task_id, bool) or not isinstance(new_task_id, int)):
             raise ApiError(400, "关联任务不正确")
-        if not updates and not task_id_requested:
+        if not updates and not task_id_requested and archived_requested is None:
             raise ApiError(400, "没有需要更新的内容")
 
         now = local_now()
@@ -661,7 +808,8 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
             if row is None:
                 raise ApiError(404, "计划不存在")
             has_children = db.execute(
-                "SELECT 1 FROM plans WHERE parent_id = ? LIMIT 1", (plan_id,)
+                "SELECT 1 FROM plans WHERE parent_id = ? AND archived = ? LIMIT 1",
+                (plan_id, row["archived"]),
             ).fetchone() is not None
 
             if task_id_requested:
@@ -716,6 +864,19 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
             values.append(plan_id)
 
             db.execute(f"UPDATE plans SET {', '.join(sets)} WHERE id = ?", values)
+            if archived_requested is not None:
+                db.execute(
+                    """
+                    WITH RECURSIVE sub(id) AS (
+                        SELECT id FROM plans WHERE id = ?
+                        UNION ALL
+                        SELECT p.id FROM plans p JOIN sub s ON p.parent_id = s.id
+                    )
+                    UPDATE plans SET archived = ?, archived_at = ?, updated_at = ?
+                    WHERE id IN (SELECT id FROM sub)
+                    """,
+                    (plan_id, 1 if archived_requested else 0, now if archived_requested else None, now),
+                )
             plan = next((item for item in plan_payload(db) if item["id"] == plan_id), None)
         self._send_json(200, plan)
 
