@@ -2,6 +2,10 @@
 
 本地优先的个人每日任务与长期计划应用。数据全部保存在本机 SQLite，不联网、不需要账号；界面是暖纸色玻璃质感的网页，桌面端用 WinForms + WebView2 包成独立窗口，带托盘、置顶挂起抽屉和桌面提醒。
 
+## 下载
+
+到 [Releases](https://github.com/Nairvana/TaskDraw/releases/latest) 下载最新的 Windows 发布包 `TaskDraw-v1.0.0-win-x64.zip`，解压后运行 `TaskDraw.exe` 即可。
+
 ## 快速开始
 
 | 方式 | 命令 / 文件 | 说明 |
@@ -101,3 +105,7 @@ Copy-Item publish\TaskDraw.exe .\TaskDraw.exe
 ## 接口速览
 
 除 `/mcp` 外，界面使用的 REST API 均在 `/api/` 下：`GET /api/health`、`GET/POST /api/tasks`、`GET /api/tasks/all`、`GET/PATCH/DELETE /api/tasks/<id>`、`POST /api/tasks/reorder`、`GET/POST /api/plans`、`PATCH/DELETE /api/plans/<id>`、`GET /api/calendar`、`GET /api/settings`、`POST /api/settings/db-location`。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。
