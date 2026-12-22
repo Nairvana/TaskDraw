@@ -232,6 +232,7 @@ const state = {
   dragging: null,
   reordering: false,
   progressEditingId: null,
+  planProgressEditingId: null,
   progressTimer: null,
   lastKaomoji: "",
   planView: false,
@@ -948,9 +949,11 @@ function buildPlanDaySection(plans) {
 }
 
 function buildPlanDayRow(plan) {
+  const progress = plan.done ? 100 : Math.max(0, Math.min(100, Number(plan.progress) || 0));
   const article = document.createElement("article");
   article.className = plan.done ? "task plan-task done" : "task plan-task";
   article.dataset.planId = String(plan.id);
+  article.style.setProperty("--task-progress", `${progress}%`);
 
   const check = document.createElement("button");
   check.type = "button";
@@ -981,6 +984,35 @@ function buildPlanDayRow(plan) {
   meta.textContent = parent ? `来自「${parent.title}」` : "来自长期计划";
   main.append(title, meta);
 
+  const actions = document.createElement("div");
+  actions.className = "task-actions";
+
+  const progressButton = document.createElement("button");
+  progressButton.type = "button";
+  progressButton.className = "icon-btn" + (state.planProgressEditingId === plan.id ? " active" : "");
+  progressButton.dataset.planDayAction = "progress";
+  progressButton.title = "设置完成度";
+  progressButton.setAttribute("aria-label", "设置完成度");
+  progressButton.innerHTML = ICON_PROGRESS;
+
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "icon-btn";
+  edit.dataset.planDayAction = "edit";
+  edit.title = "编辑计划";
+  edit.setAttribute("aria-label", "编辑计划");
+  edit.innerHTML = ICON_EDIT;
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "icon-btn danger";
+  remove.dataset.planDayAction = "delete";
+  remove.title = "删除计划";
+  remove.setAttribute("aria-label", "删除计划");
+  remove.innerHTML = ICON_TRASH;
+
+  actions.append(progressButton, edit, remove);
+
   const go = document.createElement("button");
   go.type = "button";
   go.className = "icon-btn plan-task-go";
@@ -989,7 +1021,11 @@ function buildPlanDayRow(plan) {
   go.setAttribute("aria-label", "在计划中查看");
   go.innerHTML = ICON_ARROW_RIGHT;
 
-  article.append(check, main, go);
+  article.append(check, main, actions, go);
+  if (state.planProgressEditingId === plan.id) {
+    article.classList.add("progress-editing");
+    article.appendChild(buildProgressPanel(plan, "plan"));
+  }
   return article;
 }
 
@@ -1227,8 +1263,8 @@ function playTaskExit(article) {
   return animation.finished.then(() => undefined, () => undefined);
 }
 
-function buildProgressPanel(task) {
-  const value = Number(task.progress) || 0;
+function buildProgressPanel(item, kind = "task") {
+  const value = Number(item.progress) || 0;
   const panel = document.createElement("div");
   panel.className = "task-progress";
   const ticks = [0, 25, 50, 75, 100]
@@ -1244,8 +1280,8 @@ function buildProgressPanel(task) {
   `;
   const track = panel.querySelector(".tp-track");
   track.dataset.saved = String(value);
-  track.addEventListener("pointerdown", (event) => beginProgressDrag(event, task, track));
-  track.addEventListener("keydown", (event) => onProgressKey(event, task, track));
+  track.addEventListener("pointerdown", (event) => beginProgressDrag(event, item, track, kind));
+  track.addEventListener("keydown", (event) => onProgressKey(event, item, track, kind));
   return panel;
 }
 
@@ -1259,7 +1295,7 @@ function applyProgressVisual(track, value) {
   if (article) article.style.setProperty("--task-progress", `${value}%`);
 }
 
-function beginProgressDrag(event, task, track) {
+function beginProgressDrag(event, item, track, kind = "task") {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
   event.stopPropagation();
@@ -1276,7 +1312,7 @@ function beginProgressDrag(event, task, track) {
     const rect = track.getBoundingClientRect();
     const ratio = (clientX - rect.left) / rect.width;
     const value = Math.max(0, Math.min(100, Math.round(ratio * 100)));
-    task.progress = value;
+    item.progress = value;
     applyProgressVisual(track, value);
   };
   update(event.clientX);
@@ -1287,19 +1323,20 @@ function beginProgressDrag(event, task, track) {
     track.removeEventListener("pointerup", finish);
     track.removeEventListener("pointercancel", finish);
     document.body.classList.remove("is-progressing");
-    await persistProgress(task.id, task.progress, previous);
+    if (kind === "plan") await persistPlanProgress(item.id, item.progress, previous);
+    else await persistProgress(item.id, item.progress, previous);
   };
   track.addEventListener("pointermove", move);
   track.addEventListener("pointerup", finish);
   track.addEventListener("pointercancel", finish);
 }
 
-function onProgressKey(event, task, track) {
+function onProgressKey(event, item, track, kind = "task") {
   const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
   if (!keys.includes(event.key)) return;
   event.preventDefault();
 
-  const current = Number(task.progress) || 0;
+  const current = Number(item.progress) || 0;
   let value = current;
   if (event.key === "ArrowLeft" || event.key === "ArrowDown") value = Math.max(0, current - 5);
   else if (event.key === "ArrowRight" || event.key === "ArrowUp") value = Math.min(100, current + 5);
@@ -1307,11 +1344,13 @@ function onProgressKey(event, task, track) {
   else if (event.key === "End") value = 100;
   if (value === current) return;
 
-  task.progress = value;
+  item.progress = value;
   applyProgressVisual(track, value);
   clearTimeout(state.progressTimer);
+  const previous = Number(track.dataset.saved) || 0;
   state.progressTimer = setTimeout(() => {
-    persistProgress(task.id, value, Number(track.dataset.saved) || 0);
+    if (kind === "plan") persistPlanProgress(item.id, value, previous);
+    else persistProgress(item.id, value, previous);
   }, 260);
 }
 
@@ -1378,6 +1417,63 @@ function toggleProgressEditor(id) {
   }
 }
 
+function togglePlanProgressEditor(id) {
+  state.planProgressEditingId = state.planProgressEditingId === id ? null : id;
+  renderTasks();
+  if (state.planProgressEditingId === id) {
+    requestAnimationFrame(() => {
+      el.taskList.querySelector(`.plan-task[data-plan-id="${id}"] .tp-track`)?.focus();
+    });
+  }
+}
+
+async function persistPlanProgress(id, value, previous) {
+  if (value === previous) return;
+  const plan = state.plans.find((item) => item.id === id);
+  if (!plan) return;
+  const wasDone = plan.done;
+  const day = state.selected;
+  const parentBefore =
+    plan.parent_id != null ? state.plans.find((item) => item.id === plan.parent_id) : null;
+  const parentPercentBefore = parentBefore ? parentBefore.percent : null;
+
+  try {
+    const updated = await api(`/api/plans/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ progress: value }),
+    });
+    if (state.selected !== day) return;
+    if (updated.done && !wasDone) state.planProgressEditingId = null;
+    await loadPlans();
+    await loadMonth();
+    if (plan.task_id != null) {
+      await loadTasks();
+      notifyReminderHost();
+    }
+    if (updated.done !== wasDone) {
+      let parentJustCompleted = false;
+      if (!wasDone && plan.parent_id != null) {
+        const parentAfter = state.plans.find((item) => item.id === plan.parent_id);
+        if (parentAfter && parentAfter.percent === 100 && parentPercentBefore !== 100) {
+          parentJustCompleted = true;
+          showPlanCompleteToast(parentAfter.title);
+        }
+      }
+      if (!parentJustCompleted) sfx(wasDone ? "plan-open" : "plan-done");
+    }
+    if (state.planProgressEditingId === id) {
+      requestAnimationFrame(() => {
+        el.taskList.querySelector(`.plan-task[data-plan-id="${id}"] .tp-track`)?.focus();
+      });
+    }
+  } catch (error) {
+    const current = state.plans.find((item) => item.id === id);
+    if (current) current.progress = previous;
+    renderTasks();
+    toast(error.message, "error");
+  }
+}
+
 function renderTasks(animate = false) {
   const enteringId = state.enteringId;
   state.enteringId = null;
@@ -1392,6 +1488,12 @@ function renderTasks(animate = false) {
   }
 
   const dayPlans = planLeavesForDate(state.selected);
+  if (
+    state.planProgressEditingId != null
+    && !dayPlans.some((plan) => plan.id === state.planProgressEditingId)
+  ) {
+    state.planProgressEditingId = null;
+  }
   if (state.tasks.length === 0 && dayPlans.length === 0) {
     el.taskList.appendChild(emptyState());
     return;
@@ -1592,13 +1694,13 @@ function planEmptyState() {
 }
 
 function updatePlanSummary(roots) {
-  let done = 0;
   let total = 0;
+  let weighted = 0;
   roots.forEach((plan) => {
-    done += plan.leaf_done;
     total += plan.leaf_total;
+    weighted += plan.percent * plan.leaf_total;
   });
-  const percent = total ? Math.round((done * 100) / total) : 0;
+  const percent = total ? Math.round(weighted / total) : 0;
   el.planSummary.textContent = roots.length
     ? `${roots.length} 个大计划 · 总体完成 ${percent}%`
     : "还没有长期计划，先建一个大计划";
@@ -1757,7 +1859,7 @@ function appendPlanNode(fragment, plan, depth, children, archive = false) {
   if (depth > 0) item.classList.add("is-nested");
   if (!hasKids && plan.done) item.classList.add("is-done");
   if (archive) item.classList.add("is-archived");
-  item.style.setProperty("--line-pct", `${hasKids ? plan.percent : plan.done ? 100 : 0}%`);
+  item.style.setProperty("--line-pct", `${hasKids ? plan.percent : plan.done ? 100 : Math.max(0, Math.min(100, Number(plan.progress) || 0))}%`);
 
   const row = document.createElement("div");
   row.className = "plan-row";
@@ -1816,6 +1918,8 @@ function appendPlanNode(fragment, plan, depth, children, archive = false) {
   score.className = "plan-score";
   if (hasKids) {
     score.innerHTML = `<strong>${plan.percent}%</strong><i style="--pct:${plan.percent}%"></i>`;
+  } else if (!archive && plan.progress > 0) {
+    score.innerHTML = `<strong>${plan.progress}%</strong><i style="--pct:${plan.progress}%"></i>`;
   } else {
     score.classList.add("is-empty");
   }
@@ -1931,6 +2035,8 @@ function buildPlanDetailRow(plan) {
   score.className = "plan-score";
   if (hasKids) {
     score.innerHTML = `<strong>${plan.percent}%</strong><i style="--pct:${plan.percent}%"></i>`;
+  } else if (plan.progress > 0) {
+    score.innerHTML = `<strong>${plan.progress}%</strong><i style="--pct:${plan.progress}%"></i>`;
   } else {
     score.classList.add("is-empty");
   }
@@ -2181,7 +2287,7 @@ async function loadPlans() {
     syncDayRift();
     const signature = JSON.stringify(state.plans.map((plan) => [
       plan.id, plan.parent_id, plan.title, plan.plan_date,
-      plan.due_time, plan.done, plan.position, plan.child_count, plan.task_id,
+      plan.due_time, plan.done, plan.progress, plan.position, plan.child_count, plan.task_id,
       plan.archived, plan.archived_at, plan.percent,
     ]));
     if (signature === state.plansSignature) return;
@@ -2341,6 +2447,7 @@ function openPlanDay(plan) {
 async function togglePlanDone(id) {
   const plan = state.plans.find((item) => item.id === id);
   if (!plan || plan.child_count > 0 || state.pendingPlanToggles.has(id)) return;
+  if (state.planProgressEditingId === id) state.planProgressEditingId = null;
   const parentBefore =
     plan.parent_id != null ? state.plans.find((item) => item.id === plan.parent_id) : null;
   const parentPercentBefore = parentBefore ? parentBefore.percent : null;
@@ -2409,7 +2516,9 @@ function openPlanEdit(id) {
   el.planLinkHint.textContent = "关联后完成状态与任务同步，不再单独出现在日程中。";
   el.planEditMeta.textContent = plan.child_count
     ? `含 ${plan.child_count} 个子计划 · 当前完成度 ${plan.percent}%`
-    : "安排日期可留空，小计划会显示在计划树里";
+    : plan.progress > 0 && !plan.done
+      ? `当前完成度 ${plan.progress}% · 安排日期可留空`
+      : "安排日期可留空，小计划会显示在计划树里";
   populatePlanEditTaskOptions(plan);
   if (!el.planDialog.open) el.planDialog.showModal();
   requestAnimationFrame(() => {
@@ -2536,6 +2645,7 @@ function selectDate(iso) {
   state.loaded = false;
   state.tasks = [];
   state.progressEditingId = null;
+  state.planProgressEditingId = null;
   state.popDate = iso;
   state.animateNext = true;
 
@@ -2565,6 +2675,7 @@ function goToday() {
   state.loaded = false;
   state.tasks = [];
   state.progressEditingId = null;
+  state.planProgressEditingId = null;
   state.popDate = state.selected;
   state.animateNext = true;
   renderCalendar({ slide: monthDelta });
@@ -3381,9 +3492,18 @@ el.taskList.addEventListener("click", (event) => {
 el.taskList.addEventListener("click", (event) => {
   const planRow = event.target.closest(".plan-task");
   if (!planRow) return;
+  if (event.target.closest(".task-progress")) return;
   const id = Number(planRow.dataset.planId);
   if (event.target.closest("[data-plan-day-toggle]")) {
     togglePlanDone(id);
+    return;
+  }
+  const actionElement = event.target.closest("[data-plan-day-action]");
+  if (actionElement) {
+    const action = actionElement.dataset.planDayAction;
+    if (action === "progress") togglePlanProgressEditor(id);
+    else if (action === "edit") openPlanEdit(id);
+    else if (action === "delete") openPlanDelete(id);
     return;
   }
   openPlanFromDay(id);

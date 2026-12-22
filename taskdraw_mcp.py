@@ -23,8 +23,8 @@ TASK_KEYS = (
 )
 PLAN_KEYS = (
     "id", "parent_id", "task_id", "linked_task_title", "title", "plan_date",
-    "due_time", "done", "archived", "archived_at", "percent", "leaf_done",
-    "leaf_total", "child_count", "position",
+    "due_time", "done", "progress", "archived", "archived_at", "percent",
+    "leaf_done", "leaf_total", "child_count", "position",
 )
 
 
@@ -109,6 +109,7 @@ def _tool_list_tasks(handler, args):
             "title": plan["title"],
             "plan_date": plan["plan_date"],
             "done": plan["done"],
+            "progress": plan["progress"],
             "percent": plan["percent"],
         }
         for plan in plans
@@ -212,6 +213,11 @@ def _tool_update_plan(handler, args):
         if not isinstance(args["done"], bool):
             raise McpToolError("done 应为 true 或 false")
         payload["done"] = args["done"]
+    if args.get("progress") is not None:
+        progress = args["progress"]
+        if isinstance(progress, bool) or not isinstance(progress, int) or not 0 <= progress <= 100:
+            raise McpToolError("progress 应为 0 到 100 的整数")
+        payload["progress"] = progress
     if "task_id" in args:
         if args["task_id"] is not None:
             payload["task_id"] = _int_arg(args["task_id"], "task_id")
@@ -309,7 +315,7 @@ MCP_TOOLS = [
     },
     {
         "name": "list_plans",
-        "description": "列出长期计划（id、parent_id、标题、安排日期 plan_date、是否完成 done、完成百分比 percent、子计划数 child_count、归档状态 archived、关联任务 task_id 等）。parent_id 为 null 的是大计划，其余为子计划。",
+        "description": "列出长期计划（id、parent_id、标题、安排日期 plan_date、是否完成 done、自身完成度 progress、汇总百分比 percent、子计划数 child_count、归档状态 archived、关联任务 task_id 等）。parent_id 为 null 的是大计划，其余为子计划。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -337,7 +343,7 @@ MCP_TOOLS = [
     },
     {
         "name": "update_plan",
-        "description": "修改长期计划：改名 title、改安排日期 plan_date（空字符串清除日期）、勾选完成 done、关联或解除关联任务 task_id（传 null 解除）、归档或恢复 archived（会级联整棵子树）。只传要改的字段。",
+        "description": "修改长期计划：改名 title、改安排日期 plan_date（空字符串清除日期）、勾选完成 done、设置最末级小计划的完成度 progress（0–100，100 即完成）、关联或解除关联任务 task_id（传 null 解除）、归档或恢复 archived（会级联整棵子树）。只传要改的字段。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -345,6 +351,7 @@ MCP_TOOLS = [
                 "title": {"type": "string"},
                 "plan_date": {"type": "string", "description": "YYYY-MM-DD；空字符串表示清除日期"},
                 "done": {"type": "boolean"},
+                "progress": {"type": "integer", "minimum": 0, "maximum": 100, "description": "最末级小计划的完成度 0–100；100 视为完成，低于 100 恢复为未完成；含子计划的计划不可设置"},
                 "task_id": {"type": ["integer", "null"], "description": "关联任务 id；null 表示解除关联"},
                 "archived": {"type": "boolean"},
             },

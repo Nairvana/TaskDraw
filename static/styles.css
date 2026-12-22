@@ -1579,7 +1579,7 @@ body.is-progressing * {
 }
 
 .plan-task {
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto;
   padding-left: 10px;
   cursor: pointer;
 }
@@ -1603,9 +1603,9 @@ body.is-progressing * {
 }
 
 .plan-task-go {
-  width: 26px;
-  height: 26px;
-  margin-top: 2px;
+  width: 27px;
+  height: 27px;
+  margin-top: 0;
   color: var(--faint);
   opacity: 0.45;
   transition: opacity 0.15s ease, color 0.15s ease;

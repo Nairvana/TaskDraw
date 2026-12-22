@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS plans (
     title TEXT NOT NULL,
     plan_date TEXT,
     done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+    progress INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
     archived INTEGER NOT NULL DEFAULT 0,
     archived_at TEXT,
     position INTEGER NOT NULL DEFAULT 0,
@@ -142,10 +143,13 @@ def init_db() -> None:
             conn.execute("ALTER TABLE plans ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
         if "archived_at" not in plan_columns:
             conn.execute("ALTER TABLE plans ADD COLUMN archived_at TEXT")
+        if "progress" not in plan_columns:
+            conn.execute("ALTER TABLE plans ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_plans_task ON plans(task_id) WHERE task_id IS NOT NULL"
         )
         conn.execute("UPDATE tasks SET progress = 100 WHERE status = 'done' AND progress < 100")
+        conn.execute("UPDATE plans SET progress = 100 WHERE done = 1 AND progress < 100")
         conn.commit()
     finally:
         conn.close()
@@ -247,7 +251,8 @@ def plan_payload(db) -> list[dict]:
     rows = db.execute(
         """
         SELECT p.*, t.title AS linked_task_title, t.task_date AS linked_task_date,
-               t.status AS linked_task_status, t.due_time AS linked_task_due_time
+               t.status AS linked_task_status, t.due_time AS linked_task_due_time,
+               t.progress AS linked_task_progress
         FROM plans p
         LEFT JOIN tasks t ON t.id = p.task_id
         ORDER BY p.position ASC, p.id ASC
@@ -256,6 +261,10 @@ def plan_payload(db) -> list[dict]:
     items = []
     for row in rows:
         linked = row["task_id"] is not None and row["linked_task_status"] is not None
+        done = (row["linked_task_status"] == "done") if linked else bool(row["done"])
+        progress = (row["linked_task_progress"] if linked else row["progress"]) or 0
+        if done:
+            progress = 100
         items.append(
             {
                 "id": row["id"],
@@ -265,7 +274,8 @@ def plan_payload(db) -> list[dict]:
                 "title": row["title"],
                 "plan_date": row["linked_task_date"] if linked else row["plan_date"],
                 "due_time": row["linked_task_due_time"] if linked else None,
-                "done": (row["linked_task_status"] == "done") if linked else bool(row["done"]),
+                "done": done,
+                "progress": progress,
                 "archived": bool(row["archived"]),
                 "archived_at": row["archived_at"],
                 "position": row["position"],
@@ -279,34 +289,38 @@ def plan_payload(db) -> list[dict]:
         children.setdefault((item["parent_id"], item["archived"]), []).append(item)
     by_id = {item["id"]: item for item in items}
 
-    leaf_cache: dict[int, tuple[int, int]] = {}
+    leaf_cache: dict[int, tuple[int, int, float]] = {}
 
     def visible_children(plan_id: int) -> list[dict]:
         plan = by_id[plan_id]
         return children.get((plan_id, plan["archived"]), [])
 
-    def leaf_stats(plan_id: int) -> tuple[int, int]:
+    def leaf_stats(plan_id: int) -> tuple[int, int, float]:
         cached = leaf_cache.get(plan_id)
         if cached is not None:
             return cached
+        plan = by_id[plan_id]
         kids = visible_children(plan_id)
         if not kids:
-            result = (1 if by_id[plan_id]["done"] else 0, 1)
+            units = 1.0 if plan["done"] else max(0, min(100, plan["progress"])) / 100
+            result = (1 if plan["done"] else 0, 1, units)
         else:
             done = total = 0
+            units = 0.0
             for kid in kids:
-                kid_done, kid_total = leaf_stats(kid["id"])
+                kid_done, kid_total, kid_units = leaf_stats(kid["id"])
                 done += kid_done
                 total += kid_total
-            result = (done, total)
+                units += kid_units
+            result = (done, total, units)
         leaf_cache[plan_id] = result
         return result
 
     for item in items:
-        done, total = leaf_stats(item["id"])
+        done, total, units = leaf_stats(item["id"])
         item["leaf_done"] = done
         item["leaf_total"] = total
-        item["percent"] = int(done * 100 / total + 0.5) if total else 0
+        item["percent"] = int(units * 100 / total + 0.5) if total else 0
         item["child_count"] = len(visible_children(item["id"]))
     return items
 
@@ -727,8 +741,9 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
             linked = db.execute("SELECT id FROM plans WHERE task_id = ?", (task_id,)).fetchone()
             if linked is not None:
                 db.execute(
-                    "UPDATE plans SET plan_date = ?, done = ?, completed_at = ?, updated_at = ? WHERE task_id = ?",
-                    (row["task_date"], 1 if row["status"] == "done" else 0, row["completed_at"], now, task_id),
+                    "UPDATE plans SET plan_date = ?, done = ?, progress = ?, completed_at = ?, updated_at = ? WHERE task_id = ?",
+                    (row["task_date"], 1 if row["status"] == "done" else 0, row["progress"],
+                     row["completed_at"], now, task_id),
                 )
         self._send_json(200, task_dict(row))
 
@@ -798,6 +813,13 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
                 raise ApiError(400, "完成状态不正确")
             done_requested = done
             updates["done"] = 1 if done else 0
+        progress_requested = False
+        if "progress" in payload:
+            progress = payload.get("progress")
+            if isinstance(progress, bool) or not isinstance(progress, int) or not 0 <= progress <= 100:
+                raise ApiError(400, "完成度应为 0 到 100 的整数")
+            progress_requested = True
+            updates["progress"] = progress
         archived_requested = None
         if "archived" in payload:
             archived = payload.get("archived")
@@ -820,6 +842,8 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
                 "SELECT 1 FROM plans WHERE parent_id = ? AND archived = ? LIMIT 1",
                 (plan_id, row["archived"]),
             ).fetchone() is not None
+            if progress_requested and has_children:
+                raise ApiError(400, "含有子计划，请调整最末级的小计划")
 
             if task_id_requested:
                 if new_task_id is not None:
@@ -840,22 +864,38 @@ class TaskDrawHandler(BaseHTTPRequestHandler):
                 if task is None:
                     updates["task_id"] = None
                 else:
+                    next_status = task["status"]
+                    next_progress = task["progress"]
+                    sync_task = False
                     if done_requested is not None and not task_id_requested:
                         next_status = "done" if done_requested else "open"
-                        if task["status"] != next_status:
+                        next_progress = 100 if next_status == "done" else 0
+                        sync_task = True
+                    if progress_requested:
+                        next_progress = updates["progress"]
+                        next_status = "done" if next_progress == 100 else "open"
+                        sync_task = True
+                    if sync_task and (next_status != task["status"] or next_progress != task["progress"]):
+                        position = task["position"]
+                        if next_status != task["status"]:
                             position = db.execute(
                                 "SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE task_date = ?",
                                 (task["task_date"],),
                             ).fetchone()[0]
-                            db.execute(
-                                "UPDATE tasks SET status = ?, progress = ?, completed_at = ?, position = ?, updated_at = ? WHERE id = ?",
-                                (next_status, 100 if next_status == "done" else 0,
-                                 now if next_status == "done" else None, position, now, effective_task_id),
-                            )
-                            task = db.execute("SELECT * FROM tasks WHERE id = ?", (effective_task_id,)).fetchone()
+                        db.execute(
+                            "UPDATE tasks SET status = ?, progress = ?, completed_at = ?, position = ?, updated_at = ? WHERE id = ?",
+                            (next_status, next_progress, now if next_status == "done" else None,
+                             position, now, effective_task_id),
+                        )
+                        task = db.execute("SELECT * FROM tasks WHERE id = ?", (effective_task_id,)).fetchone()
                     updates["plan_date"] = task["task_date"]
                     updates["done"] = 1 if task["status"] == "done" else 0
+                    updates["progress"] = 100 if task["status"] == "done" else task["progress"]
                     updates["completed_at"] = task["completed_at"]
+            elif progress_requested:
+                updates["done"] = 1 if updates["progress"] == 100 else 0
+            elif done_requested is not None:
+                updates["progress"] = 100 if updates["done"] else 0
 
             if updates.get("done") == 1 and row["done"] != 1 and has_children:
                 raise ApiError(400, "含有子计划，请完成最末级的小计划")
